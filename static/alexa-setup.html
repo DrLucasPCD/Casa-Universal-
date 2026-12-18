@@ -13,14 +13,14 @@
 <details id="login-panel" class="panel login-details" open><summary>Conexão com a Amazon</summary>
 <h2>Login manual</h2><p>Entre na página da Amazon apresentada pelo intermediário local no Mac. A senha segue por HTTPS para a Amazon e não é gravada pelo Casa Universal.</p>
 <label><input id="remember" type="checkbox"> Manter a conexão neste Mac, salvando os tokens localmente.</label>
-<div class="actions"><button id="login">Abrir login manual Amazon</button><a id="open-login" class="login-link" hidden target="_blank" rel="noopener noreferrer">Continuar login →</a></div>
-<p id="status" role="status">Consultando conexão…</p><p class="small">Sem marcar a opção, a sessão permanece na memória. Dados de login não são enviados ao Netlify ou Firestore.</p>
+<div class="actions"><button id="login">Abrir login manual Amazon</button><a id="open-login" class="login-link" hidden target="_blank" rel="noopener noreferrer">Entrar na Amazon →</a></div>
+<p id="login-help" hidden>Se a página der erro, abra http://127.0.0.1:8878/ no Safari deste Mac. Depois volte aqui.</p><p id="status" role="status">Consultando conexão…</p><p class="small">Sem marcar a opção, a sessão permanece na memória. Dados de login não são enviados ao Netlify ou Firestore.</p>
 </details>
 <div class="vision-workspace">
 <section class="next panel camera-panel"><p class="eyebrow">01 · A IMAGEM DA SUA CASA</p><h2>O que a Echo vê.</h2><p id="connection">Amazon: aguardando login.</p>
 <div class="actions"><button id="open-camera" disabled>Abrir câmera da Echo</button><button id="stop-channel" class="secondary">Encerrar câmera</button></div>
 <p id="operation" role="status" aria-live="polite"></p>
-<div class="preview"><video id="echo-video" autoplay muted playsinline></video><canvas id="hand-overlay" aria-label="Imagem da Echo com marcações da mão e dos aparelhos" data-marking="false"></canvas><div class="privacy">IMAGEM LOCAL · SEM GRAVAÇÃO</div></div>
+<div class="preview"><video id="echo-video" autoplay muted playsinline></video><canvas id="hand-overlay" aria-label="Imagem da Echo com marcações da mão e dos aparelhos" data-marking="false"></canvas><div id="capture-label" class="privacy">IMAGEM LOCAL · SEM GRAVAÇÃO</div></div>
 <p id="rtc-status" role="status">Nenhuma imagem recebida.</p><p id="video" class="small">Vídeo: ainda não conectado.</p>
 <div class="selection-readout"><span>ALVO SELECIONADO</span><strong id="selected-target">Nenhum aparelho selecionado</strong></div>
 <details class="camera-options"><summary>Fonte de vídeo e diagnóstico</summary><div class="actions"><button id="discover" disabled>Buscar câmeras da conta</button><select id="gateway" aria-label="Canal Amazon"><option value="modern">Canal atual · América</option><option value="legacy">Canal anterior · América</option><option value="push">Notificações · diagnóstico</option></select><button id="channel" disabled>Testar canal de vídeo</button></div><p id="channel-status"></p><div id="devices"></div><pre id="diagnostic"></pre></details>
@@ -30,6 +30,11 @@
 <div class="actions"><button id="mac-start">Abrir câmera do MacBook</button><button id="mac-stop" class="secondary" disabled>Encerrar câmera do MacBook</button></div>
 <div class="preview"><video id="mac-video" autoplay muted playsinline></video><canvas id="mac-overlay" aria-label="Punho e antebraço vistos pela câmera do MacBook"></canvas></div>
 <p id="mac-status" role="status">Câmera do MacBook desligada. Somente vídeo; nenhum acesso ao microfone.</p>
+<h3>Gravar as duas câmeras</h3>
+<p class="small">Echo à esquerda e MacBook à direita, sem áudio. Ao parar, salve o vídeo neste Mac. Mantenha a aba aberta.</p>
+<div class="actions"><button id="record-start">Iniciar gravação</button><button id="record-stop" disabled>Parar e salvar</button></div>
+<p id="record-status" role="status">Abra as duas câmeras para gravar.</p>
+<a class="login-link" id="record-download" hidden>Salvar vídeo novamente</a>
 <button id="mac-calibrate" class="secondary" disabled>Ensinar direções na câmera do MacBook</button><button id="camera-experiment-cancel" class="secondary" hidden>Cancelar ensaio / aprendizado</button><p id="mac-learning" role="status">Cada câmera aprende suas próprias direções. As direções da Echo permanecem salvas.</p>
 <div class="camera-comparison"><p><strong>Echo</strong><span id="echo-observation">Sem leitura recente</span></p><p><strong>MacBook</strong><span id="mac-observation">Sem leitura recente</span></p><p id="camera-consensus" role="status">Aguardando as câmeras.</p></div>
 <label><input id="require-consensus" type="checkbox" disabled> Exigir concordância das duas câmeras para selecionar um aparelho.</label>
@@ -37,7 +42,7 @@
 <h3>Ensaio de precisão · sem acionar aparelhos</h3><label>Para qual aparelho vou apontar<select id="camera-test-target"></select></label><button id="mac-calibrate-target" class="secondary" disabled>Reaprender só este aparelho no MacBook</button><button id="camera-test" class="secondary" disabled>Medir por 10 segundos</button>
 <p id="camera-test-status" role="status">Ensine o MacBook, escolha um alvo e mantenha a direção durante o ensaio. Os comandos reais ficam desativados.</p>
 <table class="camera-results"><thead><tr><th>Modo</th><th>Leituras no ensaio</th></tr></thead><tbody><tr><th>Echo</th><td id="test-echo">—</td></tr><tr><th>MacBook</th><td id="test-mac">—</td></tr><tr><th>Concordância</th><td id="test-both">—</td></tr></tbody></table>
-<p class="small">Resultados deste ensaio, sem estimativa de precisão geral. As imagens são processadas localmente e não são gravadas. As câmeras não têm sincronização de hardware; teste apontando com calma.</p>
+<p class="small">Resultados deste ensaio, sem estimativa de precisão geral. As imagens só são gravadas quando você inicia a gravação. As câmeras não têm sincronização de hardware; teste apontando com calma.</p>
 </details></section>
 <section class="panel gesture-panel"><p class="eyebrow">02 · ENSINE O SEU GESTO</p><h2>Da mão à intenção.</h2>
 <p class="small">O reconhecimento acontece neste navegador. Não identifica objetos sozinho: ele acompanha o antebraço e destaca o aparelho para o qual você aponta. Marque os locais uma vez na imagem. Não é preciso esticar os dedos ou fazer pinça.</p>

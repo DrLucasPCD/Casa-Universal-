@@ -5,7 +5,7 @@
   const gestures = window.CasaGesturePreview.create({video: byId('echo-video'), canvas: byId('hand-overlay'),onObservation:value=>comparison?.primary(value)});
   if(window.CasaDualCamera)comparison=window.CasaDualCamera.create({client:gestures});
   const rtc = window.CasaAlexaRTC.create({video: byId('echo-video'), message: byId('rtc-status'), onStop: () => gestures.stop()});
-  const messages = {disconnected: 'Conexão ainda não iniciada.', starting: 'Preparando a página de login…', awaiting_login: 'A página de login está pronta. Toque em Continuar login e entre na sua conta Amazon.', authenticated: 'Login concluído. Cliente Amazon registrado; o vídeo ainda será verificado.', authenticated_memory: 'Login concluído. Sessão disponível apenas na memória.', refreshing: 'Renovando a conexão salva…', login_expired: 'A Amazon não renovou o acesso. Reinicie a ponte para entrar novamente.', login_failed: 'O login não foi concluído. Você pode tentar novamente.'};
+  const messages = {disconnected: 'Conexão ainda não iniciada.', starting: 'Preparando a página de login…', awaiting_login: 'A página de login está pronta. Toque em Entrar na Amazon e entre na sua conta Amazon.', authenticated: 'Login concluído. Cliente Amazon registrado; o vídeo ainda será verificado.', authenticated_memory: 'Login concluído. Sessão disponível apenas na memória.', refreshing: 'Renovando a conexão salva…', login_expired: 'A Amazon não renovou o acesso. Reinicie a ponte para entrar novamente.', login_failed: 'O login não foi concluído. Você pode tentar novamente.'};
   let opening = false, busy = false, operationId = 0, deviceFingerprint = '', lastAuthenticated = null, latestState = {};
   async function post(path, body = {}) {
     const response = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
@@ -37,6 +37,8 @@
     byId('connection').textContent = state.authenticated ? 'Amazon: cliente registrado.' : 'Amazon: aguardando login.';
     const link = byId('open-login');
     link.hidden = !state.loginUrl;
+    byId('login-help').hidden = !state.loginUrl;
+    byId('login').hidden = Boolean(state.loginUrl);
     if (state.loginUrl) link.href = state.loginUrl;
     byId('login').disabled = opening || ['starting', 'awaiting_login', 'refreshing'].includes(state.phase) || state.authenticated;
     byId('remember').disabled = state.authenticated || ['starting', 'awaiting_login'].includes(state.phase);
@@ -94,4 +96,83 @@
   byId('channel').addEventListener('click', () => operate('/api/channel', {profile: byId('gateway').value}));
   byId('stop-channel').addEventListener('click', () => operate('/api/channel/stop', {}, true));
   status(); setInterval(status, 2000);
+})();
+
+// Compose only the two video images. No microphone, overlays or upload.
+(() => {
+  const el=id=>document.getElementById(id);
+  const videos=['echo-video','mac-video'].map(el);
+  const start=el('record-start'),stop=el('record-stop'),link=el('record-download');
+  const status=el('record-status'),label=el('capture-label');
+  let session=null;
+  const available=v=>v.readyState>=2 && v.videoWidth && !v.paused &&
+    v.srcObject?.getVideoTracks().some(t=>t.readyState==='live'&&!t.muted);
+  function finish(reason=''){
+    if(!session||session.stopping)return;
+    session.stopping=true;
+    session.reason=reason;
+    clearInterval(session.timer);
+    stop.disabled=true;
+    if(session.recorder.state!=='inactive')session.recorder.stop();
+  }
+  function reset(){
+    clearInterval(session?.timer);
+    session?.stream.getTracks().forEach(t=>t.stop());
+    session=null;
+    start.disabled=false;
+    stop.disabled=true;
+    label.textContent='IMAGEM LOCAL · SEM GRAVAÇÃO';
+  }
+  start.addEventListener('click',()=>{
+    if(session)return;
+    if(!videos.every(available)){status.textContent='Aguarde imagem ao vivo da Echo e do MacBook antes de iniciar.';return;}
+    const canvas=document.createElement('canvas');
+    if(!window.MediaRecorder||!canvas.captureStream){status.textContent='Gravação indisponível neste navegador. Abra o painel no Chrome do Mac.';return;}
+    canvas.width=1920;canvas.height=540;
+    const ctx=canvas.getContext('2d');
+    let stream;
+    try{
+      const format=['video/mp4','video/webm;codecs=vp8','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
+      stream=canvas.captureStream(24);
+      const recorder=new MediaRecorder(stream,format?{mimeType:format}:{});
+      const chunks=[],began=performance.now();
+      session={recorder,stream};
+      recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
+      recorder.onerror=()=>finish('Gravação interrompida pelo navegador. ');
+      recorder.onstop=()=>{
+        const reason=session.reason||'';
+        reset();
+        if(!chunks.length){status.textContent='Não foi possível gerar o vídeo.';return;}
+        const type=recorder.mimeType||chunks[0].type;
+        if(link.href)URL.revokeObjectURL(link.href);
+        link.href=URL.createObjectURL(new Blob(chunks,{type}));
+        link.download='Casa-'+new Date().toISOString().replace(/[:.]/g,'-')+(type.includes('mp4')?'.mp4':'.webm');
+        link.hidden=false;
+        status.textContent=reason+'Vídeo pronto. Se o download não iniciar, clique em Salvar vídeo novamente.';
+        link.click();
+      };
+      const times=videos.map(v=>v.currentTime),last=videos.map(()=>began);
+      function draw(){
+        const now=performance.now();
+        ctx.fillStyle='black';ctx.fillRect(0,0,1920,540);
+        for(const [i,v] of videos.entries()){
+          if(available(v)&&times[i]!==v.currentTime){times[i]=v.currentTime;last[i]=now;}
+          if(now-last[i]>2500){finish('Uma câmera perdeu a imagem. ');return;}
+          if(!available(v))continue;
+          const scale=Math.min(960/v.videoWidth,540/v.videoHeight);
+          const w=v.videoWidth*scale,h=v.videoHeight*scale;
+          ctx.drawImage(v,960*i+(960-w)/2,(540-h)/2,w,h);
+        }
+        const seconds=Math.floor((now-began)/1000);
+        label.textContent='🔴 GRAVANDO · '+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+      }
+      draw();recorder.start(1000);
+      session.timer=setInterval(draw,1000/24);
+      start.disabled=true;stop.disabled=false;
+      status.textContent='Gravando as duas câmeras sem áudio. Clique em Parar e salvar ao terminar.';
+    }catch{stream?.getTracks().forEach(t=>t.stop());reset();status.textContent='Não foi possível iniciar a gravação. Tente no Chrome do Mac.';}
+  });
+  stop.addEventListener('click',()=>finish());
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)finish('A aba foi ocultada. ');});
+  window.addEventListener('beforeunload',e=>{if(session){e.preventDefault();e.returnValue='';}});
 })();

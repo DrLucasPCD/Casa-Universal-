@@ -1,3 +1,4 @@
+import './alexa-loopback.mjs';
 import {fileURLToPath} from 'node:url';
 import {resolve} from 'node:path';
 import {createAlexaBridge} from './alexa-server.mjs';

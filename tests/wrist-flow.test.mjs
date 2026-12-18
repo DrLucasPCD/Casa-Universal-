@@ -33,3 +33,12 @@ test('independent image motion rejects a model jump but accepts an agreeing pose
   assert.ok(point);assert.ok(Math.abs(point.x-73/width)<.01);assert.ok(Math.abs(point.y-56/height)<.01);
   assert.equal(flow.update(image(6,-4),width,height,{x:76/width,y:54/height},1200),null);
 });
+
+test('three stable high-confidence poses release a wrist stuck on background texture',()=>{
+  const flow=context.CasaWristFlow.create(cv);
+  flow.update(image(),width,height,{x:70/width,y:58/height},1000);
+  const wrist={x:.8,y:.5,visibility:.9};
+  assert.ok(flow.update(image(),width,height,wrist,1100));
+  assert.ok(flow.update(image(),width,height,wrist,1200));
+  assert.equal(flow.update(image(),width,height,wrist,1300),null);
+});

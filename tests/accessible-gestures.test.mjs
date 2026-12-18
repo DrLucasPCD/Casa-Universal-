@@ -162,3 +162,20 @@ test('a camera freeze cannot re-toggle a light still being pointed at',()=>{
   assert.equal(engine.sample(hand(),t,600).length,0);assert.equal(engine.sample(hand(),t,700).length,0);
   assert.equal(engine.sample(hand(),t,800)[0].type,'activate');
 });
+
+test('ambiguous frames never finish a partial light confirmation',()=>{
+  const engine=legacy({automatic:true}),lamp=target();
+  for(let t=0;t<=400;t+=100)engine.sample(hand(),lamp,t);
+  for(let t=500;t<=1100;t+=100)engine.sample(hand({pointingAmbiguous:true}),null,t);
+  assert.equal(engine.sample(hand(),lamp,1200).length,0);
+  assert.equal(engine.report().progress,0);
+});
+test('crossing a second switch while moving does not count as holding still',()=>{
+  const engine=legacy({automatic:true}),lamp=target(),fan={id:'fan',type:'switch'};
+  for(let t=0;t<=600;t+=100)engine.sample(hand(),lamp,t);
+  for(let t=700;t<=1400;t+=100){
+    const x=Math.min(.8,.5+(t-700)/1000);
+    assert.equal(engine.sample(hand({x}),fan,t).length,0);
+  }
+  assert.equal(engine.sample(hand({x:.8}),fan,1600)[0].targetId,'fan');
+});

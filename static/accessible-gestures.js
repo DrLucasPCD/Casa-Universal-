@@ -2,6 +2,7 @@
   'use strict';
   function create({dwellMs=600,stability=.065,movement=.035,automatic=false,motionMode='stroke',projectorConfirm='push'}={}) {
     const motion=root.CasaMotionGestures.create({movement,projectorConfirm});
+    let switchOrigin=null;
     let target=null,anchor=null,since=null,confirmed=false,latched=false,lastFrame=-Infinity,lastTime=-Infinity,lastAction=-Infinity,releaseAt=null,okLatched=false,missingAt=null,nextId=null,nextSince=null,awaitRaised=false;
     const state={progress:0,phase:'idle',targetId:null};
     function reset(){motion.reset();awaitRaised=false;nextId=null;nextSince=null;missingAt=null;target=null;anchor=null;since=null;confirmed=false;latched=false;releaseAt=null;okLatched=false;Object.assign(state,{progress:0,phase:'idle',targetId:null});}
@@ -38,12 +39,20 @@
         }
         selection=target;
       }
-      if(automatic&&hand.pointingAmbiguous&&!locked){motion.reset();nextId=null;nextSince=null;releaseAt=null;state.phase='ambiguous';state.progress=0;return [];}
+      if(automatic&&hand.pointingAmbiguous&&!locked){
+        // Ambiguous frames must not accumulate confirmation time.
+        if(!confirmed&&!latched){target=null;anchor=null;since=null;state.targetId=null;}
+        motion.reset();nextId=null;nextSince=null;releaseAt=null;state.phase='ambiguous';state.progress=0;return [];}
       if(automatic&&(confirmed||latched)&&selection&&selection.id!==target?.id){
-        if(nextId!==selection.id){nextId=selection.id;nextSince=now;}
+        if(nextId!==selection.id || gap>350 ||
+           Math.hypot(hand.x-switchOrigin.x,hand.y-switchOrigin.y)>stability){
+          nextId=selection.id;
+          nextSince=now;
+          switchOrigin={x:hand.x,y:hand.y};
+        }
         state.phase='switching';state.targetId=selection.id;state.progress=Math.min(1,(now-nextSince)/dwellMs);
         if(now-nextSince<Math.min(300,dwellMs))return [];
-        target=selection;anchor={x:hand.x,y:hand.y};since=nextSince;confirmed=false;latched=false;okLatched=false;nextId=null;nextSince=null;releaseAt=null;
+        target=selection;anchor=switchOrigin;since=nextSince;confirmed=false;latched=false;okLatched=false;nextId=null;nextSince=null;releaseAt=null;
       }else {nextId=null;nextSince=null;if(target)state.targetId=target.id;}
       if(automatic&&latched&&!selection){
         if(releaseAt===null)releaseAt=now;

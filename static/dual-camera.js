@@ -5,6 +5,7 @@
   const settingsKey=s=>s.tracker+'/'+s.side;
   function create({client}){
     const video=$('mac-video'),canvas=$('mac-overlay'),context=canvas.getContext('2d');
+    let previousDirection=null;
     let stream=null,worker=null,ready=false,busy=false,generation=0,frameId=null,lastCapture=-Infinity;
     let cameraDeviceId=null,settings=null,primary=null,secondary=null,learning=null,trial=null,timer=null,permissionTimer=null;
     const name=id=>client.getSnapshot().targets.find(t=>t.id===id)?.name||'Nenhum';
@@ -21,6 +22,11 @@
       const c=root.CasaCameraComparison.compare(primary,secondary,now);
       $('echo-observation').textContent=c.echo.present?'Punho visível · '+name(c.echo.targetId):'Sem leitura recente';
       $('mac-observation').textContent=c.mac.present?'Punho visível · '+name(c.mac.targetId):'Sem leitura recente';
+      if(ready && c.mac.fresh && !c.mac.present){
+        $('mac-observation').textContent='Punho fora de vista. Afaste o MacBook para caber o braço estendido.';
+      }else if(c.mac.present && !secondary.hand.direction){
+        $('mac-observation').textContent='Punho visível. Mostre também o cotovelo para apontar.';
+      }
       $('camera-consensus').textContent=c.consensus?'As duas apontam para '+name(c.consensus):c.conflict?'As câmeras discordam · seleção bloqueada no modo conjunto':!calibrated()?'Ensine as direções na câmera do MacBook.':!c.paired?'Aguardando leituras recentes das duas câmeras.':'Ainda sem um alvo em comum.';
       $('mac-calibrate').disabled=!ready||Boolean(learning)||Boolean(trial);
       $('mac-calibrate-target').disabled=!ready||!targets.length||Boolean(learning)||Boolean(trial);
@@ -38,7 +44,7 @@
       }:null);
     }
     function stop(message='Câmera do MacBook encerrada.'){
-      generation++;ready=false;busy=false;learning=null;trial=null;primary=null;secondary=null;
+      previousDirection=null;generation++;ready=false;busy=false;learning=null;trial=null;primary=null;secondary=null;
       if(frameId!==null)video.cancelVideoFrameCallback?.(frameId);frameId=null;
       worker?.terminate();worker=null;stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;
       clearTimeout(permissionTimer);permissionTimer=null;
@@ -83,8 +89,14 @@
           if(data.type==='error'){stop(data.message);return;}
           if(data.type!=='result')return;busy=false;const now=performance.now();
           if(settingsKey(settings)!==settingsKey(snapshot().settings)){stop('O braço de controle mudou. Inicie a câmera do MacBook novamente.');return;}
-          if(now-data.timestamp>500){secondary=null;render(now);return;}
+          if(now-data.timestamp>500){previousDirection=null;secondary=null;render(now);return;}
           const hand=root.CasaHandFeatures.features({...data,imageAspect:video.videoWidth/video.videoHeight},settings);
+          if(hand.direction && previousDirection && data.timestamp-secondary.timestamp<300){
+            const blended=['x','y','z'].map(axis=>.45*hand.direction[axis]+.55*previousDirection[axis]);
+            const length=Math.hypot(...blended);
+            if(length>.5)hand.direction={x:blended[0]/length,y:blended[1]/length,z:blended[2]/length};
+          }
+          previousDirection=hand.direction||null;
           secondary={hand,timestamp:data.timestamp,targetId:classify(hand,true)};
           draw(hand);learn(hand,now);render(now);
         };
@@ -107,9 +119,14 @@
       if(hand.arm){context.beginPath();context.moveTo(hand.arm[0].x*canvas.width,hand.arm[0].y*canvas.height);context.lineTo(hand.arm[1].x*canvas.width,hand.arm[1].y*canvas.height);context.stroke();}
       context.beginPath();context.arc(hand.x*canvas.width,hand.y*canvas.height,20,0,Math.PI*2);context.stroke();
     }
-    function beginTarget(){learning.started=performance.now();learning.samples=[];$('mac-learning').textContent=`${learning.index+1}/${learning.targets.length} · Aponte para ${learning.targets[learning.index].name}. Posicione-se por 3 segundos e mantenha a direção confortável.`;}
+    function beginTarget(){learning.started=performance.now();learning.lastSeen=learning.started;learning.samples=[];$('mac-learning').textContent=`${learning.index+1}/${learning.targets.length} · Aponte para ${learning.targets[learning.index].name}. Posicione-se por 3 segundos e mantenha a direção confortável.`;}
     function learn(hand,now){
-      if(!learning||now-learning.started<3000||!hand.present||!hand.direction)return;
+      if(!learning||now-learning.started<3000)return;
+      if(!hand.present||!hand.direction){
+        if(now-learning.lastSeen>450)learning.samples=[];
+        return;
+      }
+      learning.lastSeen=now;
       learning.samples.push({...hand.direction});if(learning.samples.length>16)learning.samples.shift();if(learning.samples.length<16)return;
       let profile;try{profile=root.CasaHandFeatures.comfortableCalibration(learning.samples);}catch{return;}
       const currentId=learning.targets[learning.index].id;

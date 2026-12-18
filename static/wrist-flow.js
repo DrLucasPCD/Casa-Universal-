@@ -3,8 +3,9 @@
   const median=values=>{const sorted=values.slice().sort((a,b)=>a-b);return sorted[Math.floor(sorted.length/2)];};
   // Short, image-measured continuity. Never extrapolate a lost wrist or infer a ray.
   function create(cv){
+    let recovery=null;
     let previous=null,points=[],wrist=null,seen=-Infinity,last=-Infinity,width=0,height=0;
-    function reset(){previous=null;points=[];wrist=null;seen=last=-Infinity;}
+    function reset(){recovery=null;previous=null;points=[];wrist=null;seen=last=-Infinity;}
     function seed(image,point){
       const radius=22,cx=point.x*width,cy=point.y*height;
       const left=Math.max(0,Math.floor(cx-radius)),top=Math.max(0,Math.floor(cy-radius));
@@ -52,8 +53,18 @@
         // Compare a new pose with independently measured image motion first.
         // Do not reseed the tracker on a single model jump to the elbow/background.
         const disagreement=output&&Math.hypot((measurement.x-output.x)*w,(measurement.y-output.y)*h)>18;
-        if(!disagreement){wrist={x:measurement.x,y:measurement.y};seen=timestamp;points=seed(image,wrist);output=null;}
+        // A textured background can trap optical flow after a fast movement.
+        // Reacquire only after three successive, consistent high-visibility poses.
+        if(disagreement && measurement.visibility>=.65){
+          const nearby=recovery && timestamp-recovery.time<=220 &&
+            Math.hypot((measurement.x-recovery.x)*w,(measurement.y-recovery.y)*h)<w*.055;
+          recovery={x:measurement.x,y:measurement.y,time:timestamp,count:nearby?recovery.count+1:1};
+        }else recovery=null;
+        if(!disagreement || recovery?.count>=3){
+          recovery=null;
+          wrist={x:measurement.x,y:measurement.y};seen=timestamp;points=seed(image,wrist);output=null;}
       }
+      if(!valid||ambiguous)recovery=null;
       previous=current;last=timestamp;return output;
     }
     return {update,reset};
